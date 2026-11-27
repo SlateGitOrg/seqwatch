@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "seqwatch"
+version = "0.1.0"
+description = "Event-time sequence detector for EDR telemetry: same alerts in any arrival order within a lateness bound, every later event reported."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "seqwatch contributors" }]
+keywords = ["siem", "edr", "event-time", "sequence-detection", "stream-processing"]
+dependencies = ["pyyaml>=6.0", "typer>=0.12"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "hypothesis>=6.100", "ruff>=0.6"]
+
+[project.scripts]
+seqwatch = "seqwatch.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/seqwatch"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = ["error"]

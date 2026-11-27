@@ -1,0 +1,112 @@
+# Six sequence rules over EDR process, network, file and registry telemetry.
+# Every rule is partitioned by host. Matching is case-insensitive.
+rules:
+  - id: office-script-egress
+    description: An Office application starts a script host, which then connects out.
+    by: [host.id]
+    maxspan: 10m
+    # Any script host exiting on the host cancels its pending matches.
+    until:
+      event.category: process
+      event.action: exit
+      process.name: {in: [wscript.exe, cscript.exe, powershell.exe, mshta.exe]}
+    steps:
+      - id: office
+        where:
+          event.category: process
+          event.action: start
+          process.name: {in: [winword.exe, excel.exe, powerpnt.exe, outlook.exe]}
+      - id: scripthost
+        where:
+          event.category: process
+          event.action: start
+          process.name: {in: [wscript.exe, cscript.exe, powershell.exe, mshta.exe]}
+        join: {field: process.parent_pid, step: office, step_field: process.pid}
+      - id: egress
+        where:
+          event.category: network
+          event.action: connect
+          network.direction: outbound
+        join: {field: process.pid, step: scripthost, step_field: process.pid}
+
+  - id: debug-privilege-lsass
+    description: A process enables SeDebugPrivilege, then opens the LSASS process.
+    by: [host.id]
+    maxspan: 5m
+    steps:
+      - id: privilege
+        where:
+          event.category: process
+          event.action: token_privilege_adjust
+          token.privilege: SeDebugPrivilege
+      - id: lsass
+        where:
+          event.category: process
+          event.action: process_access
+          target.process.name: lsass.exe
+        join: {field: process.pid, step: privilege, step_field: process.pid}
+
+  - id: temp-service-install-start
+    description: A service is installed from a temp path, then started.
+    by: [host.id]
+    maxspan: 10m
+    steps:
+      - id: install
+        where:
+          event.category: registry
+          event.action: service_install
+          service.image_path: {contains: '\temp\'}
+      - id: start
+        where:
+          event.category: process
+          event.action: service_start
+        join: {field: service.name, step: install, step_field: service.name}
+
+  - id: archive-large-upload
+    description: An archive is created, then a large upload leaves the host.
+    by: [host.id]
+    maxspan: 15m
+    steps:
+      - id: archive
+        where:
+          event.category: file
+          event.action: create
+          file.name: {regex: '\.(zip|7z|rar)$'}
+      - id: upload
+        where:
+          event.category: network
+          event.action: connect
+          network.upload_class: large
+
+  - id: scheduled-task-create-run
+    description: A scheduled task is registered and then runs.
+    by: [host.id]
+    maxspan: 30m
+    steps:
+      - id: create
+        where:
+          event.category: registry
+          event.action: task_create
+      - id: run
+        where:
+          event.category: process
+          event.action: task_run
+        join: {field: task.name, step: create, step_field: task.name}
+
+  - id: browser-credentials-egress
+    description: A non-browser process reads a browser credential store, then the same process connects out.
+    by: [host.id]
+    maxspan: 10m
+    steps:
+      - id: credread
+        where:
+          event.category: file
+          event.action: read
+          process.name: {in: [python.exe, rundll32.exe, certutil.exe, regsvr32.exe]}
+          file.path: {regex: '(login data|logins\.json|cookies)$'}
+      - id: egress
+        where:
+          event.category: network
+          event.action: connect
+          network.direction: outbound
+        join: {field: process.pid, step: credread, step_field: process.pid}
